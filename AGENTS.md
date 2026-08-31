@@ -1,40 +1,30 @@
-# Repository Guidelines
+# AGENTS.md
 
-## Project Structure & Module Organization
-- `backend/`: FastAPI service that polls the simulator, normalizes state, serves SSE, and calls Gemini.
-- `simulation/`: FastAPI simulator with A* pathfinding and mission engine.
-- `frontend/`: Next.js dashboard (`app/`, `components/`, `public/`).
-- `docs/`: architecture and system notes.
-- `docker-compose.yml`: local multi-service setup.
+## Project Purpose
 
-## Build, Test, and Development Commands
-- `docker compose up --build`: run all services together (frontend, backend, simulator).
-- `cd simulation && pip install -r requirements.txt && uvicorn simulator:app --port 8001 --reload`: run simulator.
-- `cd backend && pip install -r requirements.txt && uvicorn main:app --port 8000 --reload`: run backend.
-- `cd frontend && npm install && npm run dev`: run dashboard.
-- `cd frontend && npm run build`: production build.
-- `cd frontend && npm run lint`: lint frontend code.
+RescueRoute AI / Autonomous Disaster Fleet coordinates simulated disaster-response units with FastAPI services, SSE updates, a Next.js dashboard, and Gemini-assisted mission decisions.
 
-## Coding Style & Naming Conventions
-- Python: 4-space indentation, snake_case for variables/functions, PascalCase for classes. Keep type hints where present.
-- TypeScript/React: 2-space indentation, PascalCase components (`Dashboard.tsx`), camelCase props/state.
-- Prefer small, focused modules and keep UI state handling in `components/` rather than `app/`.
+## Durable Project Context
 
-## Testing Guidelines
-No automated tests are configured in this repo. If you add tests, keep them alongside the service they cover (for example `backend/tests/`, `simulation/tests/`, `frontend/__tests__/`) and update this guide with the command to run them.
+Read these before non-trivial work:
 
-## Commit & Pull Request Guidelines
-Recent commits use short prefixes like `feat:`, `docs:`, and `Fix:` with one-line summaries. Follow this pattern and keep subjects imperative and concise.
-PRs should include:
-- A clear description of behavior changes.
-- Steps to run or verify (commands).
-- Screenshots for UI changes.
-- Notes about config changes (env vars, ports, CORS).
+- `/mnt/c/Users/DANIYAL/Documents/Ideaverse/AGENT_OS/01_PROJECTS/rescueroute-ai/PROJECT_INDEX.md`
+- `/mnt/c/Users/DANIYAL/Documents/Ideaverse/AGENT_OS/01_PROJECTS/rescueroute-ai/PRD.md`
+- `/mnt/c/Users/DANIYAL/Documents/Ideaverse/AGENT_OS/01_PROJECTS/rescueroute-ai/ARCHITECTURE.md`
+- `/mnt/c/Users/DANIYAL/Documents/Ideaverse/AGENT_OS/01_PROJECTS/rescueroute-ai/TASKS.md`
+- `/mnt/c/Users/DANIYAL/Documents/Ideaverse/AGENT_OS/01_PROJECTS/rescueroute-ai/DECISIONS.md`
 
-## Security & Configuration Tips
-- Do not commit `.env` or API keys; use environment variables.
-- Frontend/backend CORS are allowlisted; update `FRONTEND_ORIGINS` when needed.
-- If you change SSE payloads, update both backend and frontend consumers.
+## Commands
 
-## Architecture Overview
-Read `docs/ARCHITECTURE.md` before making cross-service changes to keep data flow and API contracts aligned.
+- `docker compose up --build`
+- `cd simulation && uvicorn simulator:app --host 0.0.0.0 --port 8001 --reload`
+- `cd backend && uvicorn main:app --port 8000 --reload`
+- `cd frontend && npm run dev`
+- `cd frontend && npm run build`
+- `cd frontend && npm run lint`
+
+## Rules
+
+- Do not read `.env` or credential files unless explicitly asked.
+- Ask before deployment or external publication.
+- Preserve human-operator decision framing; do not claim production emergency readiness without evidence.

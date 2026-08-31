@@ -209,3 +209,6 @@ __marimo__/
 # Runtime logs
 backend/logs/
 .personal-engineering/
+
+# generated agent context
+.context/
