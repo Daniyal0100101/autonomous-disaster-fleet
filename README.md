@@ -66,10 +66,18 @@ npm run dev
 
 Open `http://localhost:3000`.
 
+## Tests
+Install each service's `requirements.txt` first, then:
+```bash
+cd simulation && pytest
+cd ../backend && pytest
+```
+
 ## Expected startup behavior
 - The dashboard may show loading briefly while the SSE connection initializes
 - Movement appears after the backend receives simulator snapshots
-- If you see `Stream disconnected`, confirm the simulator is running on port `8001` and the backend on `8000`
+- If you see `Stream disconnected`, check that the backend is running on port `8000`
+- If the stream is connected but the map stays empty or frozen, check that the simulator is running on port `8001`
 
 ## Environment variables
 
