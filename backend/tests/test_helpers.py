@@ -1,4 +1,5 @@
 """Unit tests for pure helper functions in backend/main.py."""
+import asyncio
 import os
 import sys
 
@@ -7,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pytest
 from unittest.mock import patch
 
+import main
 from main import (
     _status_to_ui,
     _priority_to_ui,
@@ -182,6 +184,67 @@ def test_convert_step_incremented():
     payload = {"robots": [], "missions": [], "obstacles": [], "charging_stations": []}
     state = _convert_simulation_state(payload, step=42)
     assert state.step == 42
+
+
+# ---------------------------------------------------------------------------
+# _poll_simulation_forever
+# ---------------------------------------------------------------------------
+
+
+def test_poller_survives_malformed_payload(monkeypatch):
+    good = {"robots": [{"id": 7, "x": 1, "y": 2, "battery": 50.0, "status": "idle"}]}
+    payloads = iter([[], {"robots": [{"id": 1, "x": None}]}, good])
+
+    async def fake_fetch():
+        return next(payloads)
+
+    async def fake_sleep(_seconds):
+        if main.current_state.robots:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(main, "current_state", _make_state([]))
+    monkeypatch.setattr(main, "_fetch_simulator_state", fake_fetch)
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main._poll_simulation_forever())
+
+    assert main.current_state.robots[0].id == "7"
+
+
+def test_poller_does_not_publish_state_with_a_bad_metric(monkeypatch):
+    """A payload whose robots convert but whose metrics do not must publish neither,
+    or the dashboard shows new robots beside the previous distance total."""
+    bad_metric = {
+        "robots": [{"id": 9, "x": 3, "y": 4, "battery": 70.0, "status": "idle"}],
+        "metrics": {"avg_completion_time": 20, "total_distance_traveled": "bad"},
+    }
+    good = {
+        "robots": [{"id": 7, "x": 1, "y": 2, "battery": 50.0, "status": "idle"}],
+        "metrics": {"avg_completion_time": 5, "total_distance_traveled": 12},
+    }
+    payloads = iter([bad_metric, good])
+
+    async def fake_fetch():
+        return next(payloads)
+
+    async def fake_sleep(_seconds):
+        if main.current_state.robots:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(main, "current_state", _make_state([]))
+    monkeypatch.setattr(main, "latest_simulator_metrics",
+                        {"avg_completion_time": 0.0, "total_distance_traveled": 0.0})
+    monkeypatch.setattr(main, "_fetch_simulator_state", fake_fetch)
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main._poll_simulation_forever())
+
+    assert main.current_state.robots[0].id == "7"
+    assert main.latest_simulator_metrics["avg_completion_time"] == 5.0
+    assert main.latest_simulator_metrics["total_distance_traveled"] == 12.0
+    assert main.current_state.step == 1
 
 
 # ---------------------------------------------------------------------------

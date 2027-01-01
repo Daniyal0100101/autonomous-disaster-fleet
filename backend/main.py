@@ -192,18 +192,23 @@ async def _poll_simulation_forever() -> None:
     while True:
         payload = await _fetch_simulator_state()
         if payload is not None:
-            step += 1
-            converted = _convert_simulation_state(payload, step)
-            metrics = payload.get("metrics") or {}
-            async with state_lock:
-                global current_state
-                current_state = converted
-                latest_simulator_metrics["avg_completion_time"] = float(
-                    metrics.get("avg_completion_time", 0.0)
-                )
-                latest_simulator_metrics["total_distance_traveled"] = float(
-                    metrics.get("total_distance_traveled", 0.0)
-                )
+            try:
+                converted = _convert_simulation_state(payload, step + 1)
+                metrics = payload.get("metrics") or {}
+                # Convert before taking the lock: a payload that fails halfway
+                # through would otherwise publish new robots beside a stale
+                # distance metric, under a step number it never finishes.
+                avg_completion_time = float(metrics.get("avg_completion_time", 0.0))
+                total_distance = float(metrics.get("total_distance_traveled", 0.0))
+                async with state_lock:
+                    global current_state
+                    current_state = converted
+                    latest_simulator_metrics["avg_completion_time"] = avg_completion_time
+                    latest_simulator_metrics["total_distance_traveled"] = total_distance
+                step += 1
+            except Exception:
+                # One bad payload must not end the poller and freeze every dashboard.
+                logger.exception("Ignoring malformed simulator payload")
         await asyncio.sleep(SIM_POLL_INTERVAL_SECONDS)
 
 
@@ -283,18 +288,20 @@ async def update_simulation_state(state: SimulationState):
 
 @app.post("/api/v1/ai/decide")
 def get_ai_decision():
-    if not current_state.robots:
+    # The poller replaces current_state while Gemini is answering.
+    state = current_state
+    if not state.robots:
         raise HTTPException(
             status_code=400, detail="No simulation state available: no robots in state"
         )
 
-    decision = make_decision(current_state)
+    decision = make_decision(state)
 
     if not decision:
         raise HTTPException(status_code=500, detail="AI Decision failed")
 
     try:
-        log_entry = {"step": current_state.step, "decision": decision.model_dump()}
+        log_entry = {"step": state.step, "decision": decision.model_dump()}
         with open("logs/ai_decisions.jsonl", "a", encoding="utf-8") as handle:
             handle.write(json.dumps(log_entry) + "\n")
     except (IOError, OSError) as exc:

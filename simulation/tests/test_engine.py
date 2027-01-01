@@ -1,4 +1,5 @@
 """Unit tests for SimulationEngine — robot state machine, battery, and mission lifecycle."""
+import random
 import sys
 import os
 
@@ -90,6 +91,118 @@ def test_already_active_mission_not_reassigned(engine):
 
     # Mission was already active; robot 1 should not steal it
     assert mission.assigned_robot == 99
+
+
+def test_robot_without_range_for_trip_and_charger_not_assigned(engine):
+    engine.charging_stations = [ChargingStation(0, 0)]
+    robot = Robot(1, 0, 0)
+    mission = Mission(1, "high", 30, 0)  # 30 cells out + 30 back > 50 moves per charge
+    engine.robots = [robot]
+    engine.missions = [mission]
+
+    engine._assign_pending_missions()
+
+    assert mission.status == "pending"
+    assert robot.status == "idle"
+
+
+def test_trip_of_exactly_full_range_is_assigned(engine):
+    """50 moves on a full battery: the robot reaches the station as it empties, and
+    charging runs before the death check, so this trip is survivable."""
+    engine.charging_stations = [ChargingStation(0, 0)]
+    robot = Robot(1, 0, 0)
+    mission = Mission(1, "high", 25, 0)  # 25 out, 25 back
+    engine.robots = [robot]
+    engine.missions = [mission]
+
+    engine._assign_pending_missions()
+
+    assert mission.assigned_robot == robot.id
+
+
+def test_return_station_chosen_by_route_not_straight_line(engine):
+    """The closest station in a straight line can be walled off; the planner must
+    not reject the mission because of a station it cannot actually reach."""
+    walled = ChargingStation(20, 10)
+    engine.charging_stations = [walled, ChargingStation(20, 0)]
+    engine.obstacles = []
+    engine.blocked = {
+        (walled.x + dx, walled.y + dy)
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+        if (dx, dy) != (0, 0)
+    }
+    robot = Robot(1, 20, 0)
+    mission = Mission(1, "high", 20, 8)
+    engine.robots = [robot]
+    engine.missions = [mission]
+
+    engine._assign_pending_missions()
+
+    assert mission.assigned_robot == robot.id
+
+    # The trip was planned around (20,0), so the robot must charge there too:
+    # sending it to the walled station afterwards would kill it.
+    for _ in range(60):
+        engine.tick()
+        if mission.status == "completed" and robot.battery >= 100:
+            break
+
+    assert mission.status == "completed"
+    assert robot.status != "dead"
+    assert (robot.x, robot.y) == (20, 0)
+
+
+def test_robot_is_staged_when_no_mission_is_in_range(engine):
+    """Without staging the fleet sits idle at full battery for the rest of the run,
+    because the same plan is rejected on every tick."""
+    engine.charging_stations = [ChargingStation(25, 0)]
+    robot = Robot(1, 0, 0)
+    mission = Mission(1, "high", 40, 0)  # 40 out, 15 back: over range from (0,0)
+    engine.robots = [robot]
+    engine.missions = [mission]
+
+    engine._assign_pending_missions()
+
+    assert mission.status == "pending"
+    assert robot.status == "moving"
+    assert robot.charge_destination == (25, 0)
+
+
+def test_next_nearest_robot_used_when_nearest_lacks_range(engine):
+    near = Robot(1, 10, 0)
+    near.battery = 60.0  # 30 moves
+    far = Robot(2, 0, 0)
+    mission = Mission(1, "high", 45, 0)
+    engine.robots = [near, far]
+    engine.missions = [mission]
+
+    engine._assign_pending_missions()
+
+    assert mission.assigned_robot == far.id
+
+
+def test_idle_robot_below_mission_threshold_goes_to_charge(engine):
+    """40% is too low for a mission; the robot must recharge, not idle forever."""
+    engine.charging_stations = [ChargingStation(5, 5)]
+    robot = Robot(1, 0, 5)
+    robot.battery = 40.0
+    engine.robots = [robot]
+    engine.missions = [Mission(1, "high", 6, 5)]
+
+    for _ in range(30):
+        engine.tick()
+
+    assert engine.missions[0].status == "completed"
+
+
+def test_no_robot_is_stranded_in_seeded_simulations():
+    for seed in range(5):
+        random.seed(seed)
+        sim = SimulationEngine()
+        for _ in range(400):
+            sim.tick()
+        assert all(robot.status != "dead" for robot in sim.robots)
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +388,20 @@ def test_full_battery_robot_at_station_becomes_idle(engine):
     # After charging to 100, robot should become idle
     assert robot.status == "idle"
     assert robot.battery == 100.0
+
+
+def test_robot_charging_mid_mission_resumes_and_completes(engine):
+    """A mission route crossing a charging station must not lose the mission."""
+    engine.charging_stations = [ChargingStation(5, 5)]
+    engine.robots = [Robot(1, 0, 5)]
+    mission = Mission(1, "high", 10, 5)
+    engine.missions = [mission]
+
+    for _ in range(30):
+        engine.tick()
+
+    assert mission.status == "completed"
+    assert engine.robots[0].mission_id is None
 
 
 def test_robot_not_at_station_does_not_charge(engine):
